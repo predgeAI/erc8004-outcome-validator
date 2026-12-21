@@ -1,5 +1,5 @@
 import { createPublicClient, defineChain, http, parseAbi, type Hex } from "viem";
-import { MONAD, MONAD_MAIN, PINNED_KEY as MONAD_PINNED } from "./constants";
+import { MONAD, MONAD_MAIN, PINNED_KEYS, REVOKED_KEYS } from "./constants";
 import { canonicalJson, keccakOf, verifyEd25519, type SignedRecord } from "./verify";
 import { formatEther } from "viem";
 const bundle = () => import("./data");
@@ -78,6 +78,8 @@ export interface OnchainResult {
   boundHash: Hex | null;
   hashMatches: boolean;
   boundSigOk: boolean;
+  /** the bound record was signed by a key that was revoked after the chain stored its hash */
+  boundKeyRevoked: boolean;
   sameFacts: boolean | null;
   scoreConsistent: boolean | null;
   responseTx: string | null;
@@ -89,7 +91,12 @@ export interface BondInfo { contract: Hex; bondMON: string; scored: boolean; clo
 
 const fmtMON = (wei: bigint) => formatEther(wei);
 
-const p_key = (r: SignedRecord) => (r.public_key === MONAD_PINNED ? r.public_key : "");
+/**
+ * Keys accepted for the record a verdict is bound to. Predge's validator stored its hash on chain at `lastUpdate`, and a
+ * leaked signing key cannot backdate that, so a revoked key counts here when the hash is older than the revocation.
+ */
+const boundKeyOk = (r: SignedRecord, lastUpdate: number) =>
+  PINNED_KEYS.includes(r.public_key) || (r.public_key in REVOKED_KEYS && lastUpdate > 0 && lastUpdate * 1000 < Date.parse(REVOKED_KEYS[r.public_key]));
 
 type Status = { requested: boolean; validated: boolean; validator: string; response: number; responseHash: Hex; tag: string; lastUpdate: number; lead: number };
 async function readStatus(n: Network, requestHash: Hex): Promise<Status> {
@@ -110,7 +117,7 @@ async function mainnetRecord(marketId: string, responseHash: Hex): Promise<Signe
   if (b && keccakOf(b.canonical).toLowerCase() === responseHash.toLowerCase()) return b;
   for (const f of [`${marketId}-settled.json`, `${marketId}.json`]) {
     const a = await fetch(`${MONAD_MAIN.records}/${f}`).then((r) => (r.ok ? r.json() : null)).then((j) => j?.attestation ?? null).catch(() => null);
-    if (a?.canonical && keccakOf(a.canonical).toLowerCase() === responseHash.toLowerCase()) return { public_key: a.public_key, signature: a.signature, canonical: a.canonical };
+    if (a?.canonical && keccakOf(a.canonical).toLowerCase() === responseHash.toLowerCase()) return { version: a.version, public_key: a.public_key, signature: a.signature, canonical: a.canonical };
   }
   return b ?? null;
 }
@@ -138,7 +145,7 @@ export async function readOnchain(p: SignedPayload): Promise<OnchainResult | nul
     validatorMatches: s.validator.toLowerCase() === net.validator.toLowerCase(),
     score: s.validated ? s.response : null, responseHash: s.validated ? s.responseHash : null, tag: s.validated ? s.tag : null,
     lastUpdate: s.requested ? s.lastUpdate : null, leadTime: s.validated ? s.lead : null,
-    bound: null, boundHash: null, hashMatches: false, boundSigOk: false, sameFacts: null, scoreConsistent: null,
+    bound: null, boundHash: null, hashMatches: false, boundSigOk: false, boundKeyRevoked: false, sameFacts: null, scoreConsistent: null,
     ...txs, bond: null,
   };
   const rec = s.validated ? (network === "mainnet" ? await mainnetRecord(marketId, s.responseHash) : tv?.record ?? null) : null;
@@ -149,7 +156,8 @@ export async function readOnchain(p: SignedPayload): Promise<OnchainResult | nul
     const bp = JSON.parse(rec.canonical) as SignedPayload;
     const outcome = bp.onchain_resolution?.outcome;
     out.scoreConsistent = outcome ? out.score === (outcome === claim.proposal ? 100 : 0) : null;
-    out.boundSigOk = (await verifyEd25519(rec)).ok && rec.public_key === p_key(rec);
+    out.boundSigOk = (await verifyEd25519(rec)).ok && boundKeyOk(rec, s.lastUpdate);
+    out.boundKeyRevoked = rec.public_key in REVOKED_KEYS;
     out.sameFacts = outcome === p.onchain_resolution?.outcome && canonicalJson(bp.disputes) === canonicalJson(p.disputes);
   }
   out.bond = await (network === "mainnet" ? readMainnetBond(requestHash) : readBond(requestHash, marketId)).catch(() => null);

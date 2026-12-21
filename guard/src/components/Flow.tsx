@@ -29,8 +29,8 @@ function useKuruQuote(on: boolean): Quote | null {
 
 type Choice = "hedge" | "wait" | null;
 
-export function Flow({ p, title, oc, evidenceOk, verifying, walletState, onOpen }: {
-  p: SignedPayload; title: string; oc: OnchainResult | null | undefined; evidenceOk: boolean; verifying: boolean;
+export function Flow({ p, title, oc, evidenceOk, historical, verifying, walletState, onOpen }: {
+  p: SignedPayload; title: string; oc: OnchainResult | null | undefined; evidenceOk: boolean; /** revocation date when the record is history */ historical: string | null; verifying: boolean;
   walletState: ReturnType<typeof useWalletState> | null; onOpen: (id: string) => void;
 }) {
   const id = String(p.market_id);
@@ -61,8 +61,8 @@ export function Flow({ p, title, oc, evidenceOk, verifying, walletState, onOpen 
       {/* 1. CHECK */}
       <Step n={1} title="Check" why="Is the answer you are about to bet on final, and did it hold?" testId="step-check">
         <div className="of-line">
-          <span className={`of-pill ${verifying ? "" : evidenceOk ? "ok" : "bad"}`}>{verifying ? "Checking…" : evidenceOk ? "✓ Verified" : "Not verified"}</span>
-          <span>{final ? (held === false ? `Settled ${outcome}. The disputed answer ${proposal} did not hold.` : held ? `Settled ${outcome}. The disputed answer held.` : `Settled ${outcome}.`) : open ? `Disputed ${n === 1 ? "once" : `${n} times`}${p.sent_to_uma_vote ? ", now in a vote" : ""}. No final answer yet.` : "Not final yet."}</span>
+          <span className={`of-pill ${verifying ? "" : evidenceOk ? "ok" : "bad"}`}>{verifying ? "Checking…" : evidenceOk ? "✓ Verified" : historical ? `Historical: key revoked ${historical}` : "Not verified"}</span>
+          <span>{historical ? "What this old record said: " : ""}{final ? (held === false ? `Settled ${outcome}. The disputed answer ${proposal} did not hold.` : held ? `Settled ${outcome}. The disputed answer held.` : `Settled ${outcome}.`) : open ? `Disputed ${n === 1 ? "once" : `${n} times`}${p.sent_to_uma_vote ? ", now in a vote" : ""}. No final answer yet.` : "Not final yet."}</span>
           {recorded && <Ext href={recorded.href} className="of-small">{recorded.label}</Ext>}
         </div>
       </Step>
@@ -118,7 +118,9 @@ export function Flow({ p, title, oc, evidenceOk, verifying, walletState, onOpen 
           </>
         ) : (
           <div className="of-out flat" data-testid="act-final">
-            {final ? (
+            {!verifying && !evidenceOk ? (
+              <p>{historical ? "This is a historical record under a revoked key, so the agent guard refuses to act on it." : "The record did not verify, so the agent guard refuses to act on it."}</p>
+            ) : final ? (
               <p>{held === false ? <>Anyone who acted on <b>{proposal}</b> lost. While it was disputed, the agent guard refused that bet; now the answer is final, so it allows acting on <b>{outcome}</b>.</> : <>The answer is final, so the agent guard allows acting on <b>{outcome}</b>. Nothing is left to hedge.</>}</p>
             ) : <p>Not final yet: the agent guard refuses to bet until it is.</p>}
             <p className="of-note"><span className="of-tag">MetaMask</span> same rule as the Predge plugin for the MetaMask agent CLI.{" "}

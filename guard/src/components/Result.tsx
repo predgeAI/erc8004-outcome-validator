@@ -5,7 +5,7 @@ import { NET, netAddr, netTx, readOnchain, type OnchainResult } from "../lib/cha
 import { MONAD, polyTx } from "../lib/constants";
 import { decide, RISK_LABEL } from "../lib/decide";
 import { roundTrips, sha256Hex, verifyEd25519 } from "../lib/verify";
-import { CheckIcon, CheckRow, Ext, fmtDate, Hash, type CheckState } from "./ui";
+import { CheckIcon, CheckRow, Ext, fmtDate, fmtDay, Hash, type CheckState } from "./ui";
 import { famousById } from "../lib/famous";
 import type { WalletApi } from "../wallet/config";
 import { WalletActions, type Watch, type useWalletState } from "./Wallet";
@@ -13,7 +13,7 @@ import { Flow } from "./Flow";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-interface Ev { key: CheckState; sig: CheckState; hash: CheckState; fields: CheckState; engine?: string; kid?: string; keySrc?: string; sha?: string; published?: string }
+interface Ev { key: CheckState; sig: CheckState; hash: CheckState; fields: CheckState; engine?: string; kid?: string; keySrc?: string; sha?: string; published?: string; revokedAt?: string }
 
 export function Result({ lookup, wallet, watch, walletState = null, onOpen = () => {} }: { lookup: Lookup; wallet: WalletApi | null; watch: Watch; walletState?: ReturnType<typeof useWalletState> | null; onOpen?: (id: string) => void }) {
   const p = lookup.payload;
@@ -32,7 +32,7 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
       const k = await checkKey(rec);
       await sleep(Math.max(0, 450 - (Date.now() - t0)));
       if (!live) return;
-      setEv((e) => ({ ...e, key: k.ok ? "ok" : "fail", kid: k.kid, keySrc: k.servedBy, sig: "running" }));
+      setEv((e) => ({ ...e, key: k.ok ? "ok" : "fail", kid: k.kid, keySrc: k.servedBy, revokedAt: k.revokedAt, sig: "running" }));
       const s = await verifyEd25519(rec);
       await sleep(420);
       if (!live) return;
@@ -61,7 +61,9 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
 
   const evidenceDone = [ev.key, ev.sig, ev.hash, ev.fields].every((s) => s === "ok" || s === "fail" || s === "na");
   const evidenceOk = ev.key === "ok" && ev.sig === "ok" && ev.hash !== "fail" && ev.fields === "ok";
-  const decision = useMemo(() => (evidenceDone && oc !== undefined && (oc === null || ocStep >= 4) ? decide(p, evidenceOk, oc) : null), [evidenceDone, evidenceOk, oc, ocStep, p]);
+  // Genuine bytes, but the key was revoked later: history, never "verified".
+  const historical = evidenceDone && ev.revokedAt !== undefined && ev.sig === "ok" && ev.hash !== "fail" && ev.fields === "ok";
+  const decision = useMemo(() => (evidenceDone && oc !== undefined && (oc === null || ocStep >= 4) ? decide(p, evidenceOk, oc, historical) : null), [evidenceDone, evidenceOk, historical, oc, ocStep, p]);
 
   const title = lookup.market?.question || `Polymarket market ${p.market_id}`;
   const risk = RISK_LABEL[String(p.risk_level)] ?? { label: String(p.risk_level), tone: "warn" as const };
@@ -69,14 +71,14 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
   const outcome = p.onchain_resolution?.outcome ?? null;
 
   const n = p.disputes?.length ?? 0;
-  const verdict = storyVerdict(p, evidenceDone && !evidenceOk);
+  const verdict = historical ? historicalVerdict(p, ev.revokedAt!) : storyVerdict(p, evidenceDone && !evidenceOk);
   const fam = famousById.get(String(p.market_id));
   const verifyDone = evidenceDone;
 
   return (
     <section className="result" aria-live="polite">
       {lookup.source === "bundled" && lookup.fallbackReason && (
-        <p className="fallback-note">{lookup.fallbackReason}. Showing the record signed on {fmtDate(p.issued_at)}, bundled with this page and verified the same way.</p>
+        <p className="fallback-note">{lookup.fallbackReason}. Showing the record signed on {fmtDate(p.issued_at)}, bundled with this page{historical ? " as history" : " and verified the same way"}.</p>
       )}
 
       <div className={`story-card story-${verdict.tone}`}>
@@ -110,7 +112,7 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
         </div>
 
         <div className="plain-proof" data-testid="plain-proof">
-          <span className={`of-pill ${!verifyDone ? "" : evidenceOk ? "ok" : "bad"}`} data-testid="verified-pill">{!verifyDone ? "Checking…" : evidenceOk ? "✓ Verified" : "Not verified"}</span>
+          <span className={`of-pill ${!verifyDone ? "" : evidenceOk ? "ok" : "bad"}`} data-testid="verified-pill">{!verifyDone ? "Checking…" : evidenceOk ? "✓ Verified" : historical ? `Historical: key revoked ${fmtDay(ev.revokedAt!)}` : "Not verified"}</span>
           {oc?.found && oc.responseTx ? <Ext href={netTx(oc.network, oc.responseTx)} className="of-small" >Recorded on Monad ↗</Ext>
             : oc?.requested && oc.requestTx ? <Ext href={netTx(oc.network, oc.requestTx)} className="of-small">Recorded on Monad, verdict after the vote ↗</Ext> : null}
         </div>
@@ -120,12 +122,12 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
           <details className={`proof proof-${!verifyDone ? "run" : evidenceOk ? "ok" : "bad"}`} data-testid="verify-line">
             <summary>
               <CheckIcon state={!verifyDone ? "running" : evidenceOk ? "ok" : "fail"} />
-              <span>{!verifyDone ? "Verifying on your device…" : evidenceOk ? "Verified on your device: signature, hash and signing key all match" : "Could not verify this record on your device"}</span>
+              <span>{!verifyDone ? "Verifying on your device…" : evidenceOk ? "Verified on your device: signature, hash and signing key all match" : historical ? `Historical record: the bytes are intact, but the signing key was revoked on ${fmtDay(ev.revokedAt!)}` : "Could not verify this record on your device"}</span>
               <span className="proof-more">details</span>
             </summary>
             <ul className="checks">
               <CheckRow testId="chk-key" state={ev.key} title="Signed by Predge's published key"
-                detail={ev.kid ? <>kid <span className="mono">{ev.kid}</span>{ev.keySrc === "well-known" ? <> matches <Ext href="https://api.predge.io/.well-known/predge-keys.json">predge-keys.json</Ext> and the pinned key</> : " matches the pinned key"}</> : "Fetching the key registry"} />
+                detail={ev.kid ? <>kid <span className="mono">{ev.kid}</span>{ev.revokedAt !== undefined ? <> was revoked on {fmtDay(ev.revokedAt)}, see <Ext href="https://api.predge.io/.well-known/predge-keys.json">predge-keys.json</Ext></> : ev.key === "fail" ? " is not a current or retired Predge key" : ev.keySrc === "well-known" ? <> matches <Ext href="https://api.predge.io/.well-known/predge-keys.json">predge-keys.json</Ext> and a pinned key</> : " matches a pinned key"}</> : "Fetching the key registry"} />
               <CheckRow testId="chk-sig" state={ev.sig} title="Ed25519 signature is valid"
                 detail={ev.engine ? <>over the exact record bytes, checked with {ev.engine}</> : "Waiting"} />
               <CheckRow testId="chk-hash" state={ev.hash} title="SHA-256 content hash matches"
@@ -149,7 +151,7 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
         </details>
       </div>
 
-      <Flow p={p} title={title} oc={oc} evidenceOk={evidenceOk} verifying={!verifyDone} walletState={walletState} onOpen={onOpen} />
+      <Flow p={p} title={title} oc={oc} evidenceOk={evidenceOk} historical={historical ? fmtDay(ev.revokedAt!) : null} verifying={!verifyDone} walletState={walletState} onOpen={onOpen} />
 
       <details className="more-details">
         <summary>Dispute timeline and the agent decision</summary>
@@ -177,6 +179,11 @@ export function Result({ lookup, wallet, watch, walletState = null, onOpen = () 
 }
 
 type Tone = "go" | "stop" | "wait";
+/** A record under a key Predge revoked later: say what it said, and that it no longer counts. */
+function historicalVerdict(p: SignedPayload, revokedAt: string): { tone: Tone; head: string; sub: string } {
+  const outcome = p.onchain_resolution?.outcome;
+  return { tone: "wait", head: "Historical record, not a valid check", sub: `Predge signed it on ${fmtDay(p.issued_at)} with a key that was revoked on ${fmtDay(revokedAt)}. ${outcome ? `It said the market settled ${outcome.toUpperCase()}.` : "It said there was no final answer yet."} It is kept as history; do not act on it.` };
+}
 /** The plain-words verdict, read only from the signed facts. */
 function storyVerdict(p: SignedPayload, evidenceFailed: boolean): { tone: Tone; head: string; sub: string } {
   if (evidenceFailed) return { tone: "stop", head: "Do not trust this record", sub: "Its signature or hash did not verify in this browser." };
@@ -270,7 +277,7 @@ function OnchainCard({ oc, err, step, p }: { oc: OnchainResult | null | undefine
       <ul className="checks">
         <CheckRow testId="oc-validator" state={s(1, oc.validatorMatches)} title="Written by Predge's validator" detail={<>{oc.validator && <Hash value={oc.validator} href={addr(oc.validator)} />}{oc.leadTime !== null && <> · request committed {oc.leadTime} s before the verdict</>}</>} />
         <CheckRow testId="oc-hash" state={s(2, oc.hashMatches && oc.boundSigOk)} title="responseHash == keccak256(signed record)"
-          detail={oc.responseHash ? <><Hash value={oc.responseHash} n={8} /> {oc.hashMatches ? "=" : "≠"} {oc.boundHash ? <Hash value={oc.boundHash} n={8} /> : "no bound record at hand"}{oc.bound && <> · that record's ed25519 signature {oc.boundSigOk ? "verifies" : "does not verify"}</>}</> : null} />
+          detail={oc.responseHash ? <><Hash value={oc.responseHash} n={8} /> {oc.hashMatches ? "=" : "≠"} {oc.boundHash ? <Hash value={oc.boundHash} n={8} /> : "no bound record at hand"}{oc.bound && <> · that record's ed25519 signature {oc.boundSigOk ? "verifies" : "does not verify"}{oc.boundSigOk && oc.boundKeyRevoked ? "; its key was revoked later, and the chain had stored this hash before that" : ""}</>}</> : null} />
         <CheckRow testId="oc-score" state={s(3, oc.scoreConsistent)} title="Score agrees with the signed facts" detail={<>outcome {p.onchain_resolution?.outcome ?? "?"} vs proposal {oc.claim?.proposal}: {oc.score === 100 ? "same, so 100" : "different, so 0"}</>} />
         <CheckRow testId="oc-bond" state={step < 4 ? (step === 3 ? "running" : "idle") : oc.bond ? "ok" : "na"} title={oc.bond ? (oc.bond.demo ? "Bond: slashed in the demo" : `Bond: ${oc.bond.bondMON} MON staked`) : "No bond behind this verdict"}
           detail={oc.bond ? <><Hash value={oc.bond.contract} href={addr(oc.bond.contract)} /> · slashCount {oc.bond.slashCount} · stake {oc.bond.closed ? "closed" : "open"} · {oc.bond.bondMON} MON left</> : <>Batch verdicts are unbonded. Bonds back verdicts sold under an escrowed job; see the slash demo below.</>} />

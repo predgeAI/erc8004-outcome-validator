@@ -1,4 +1,4 @@
-import { PREDGE_API, KEYS_URL, PINNED_KID, PINNED_KEY } from "./constants";
+import { PREDGE_API, KEYS_URL, PINNED_KEYS, REVOKED_KEYS } from "./constants";
 import { SNAPSHOT } from "./famous";
 import type { SignedRecord } from "./verify";
 
@@ -108,21 +108,27 @@ export async function lookupMarket(id: string, signal?: AbortSignal): Promise<Lo
   const body = await res.json();
   const rec = body?.attestation;
   if (!rec?.canonical) throw new LookupError("The response carried no signed record.");
-  const record: SignedRecord = { public_key: rec.public_key, signature: rec.signature, canonical: rec.canonical, content_hash: rec.content_hash, kid: rec.kid };
+  const record: SignedRecord = { version: rec.version, public_key: rec.public_key, signature: rec.signature, canonical: rec.canonical, content_hash: rec.content_hash, kid: rec.kid };
   return { source: "live", record, payload: JSON.parse(rec.canonical), market: body.market ?? null };
 }
 
-export interface KeyCheck { ok: boolean; kid: string; servedBy: "well-known" | "pinned" }
+export interface KeyCheck { ok: boolean; kid: string; servedBy: "well-known" | "pinned"; /** when Predge revoked this key; the record is history */ revokedAt?: string }
 
-/** The signing key must be Predge's pinned key and, when reachable, listed active in the published key file. */
+/** Signed by a key this page knows to be revoked. */
+export const isHistorical = (rec: SignedRecord) => rec.public_key in REVOKED_KEYS;
+
+/** The signing key must be one of Predge's pinned keys and, when reachable, listed as active or retired in the published key file. */
 export async function checkKey(rec: SignedRecord): Promise<KeyCheck> {
   const kid = rec.public_key.slice(0, 16);
-  const pinned = kid === PINNED_KID && rec.public_key === PINNED_KEY;
+  if (isHistorical(rec)) return { ok: false, kid, servedBy: "pinned", revokedAt: REVOKED_KEYS[rec.public_key] };
+  const pinned = PINNED_KEYS.includes(rec.public_key);
   try {
     const r = await fetch(KEYS_URL);
     const j = await r.json();
     const k = (j.keys ?? []).find((x: { kid: string }) => x.kid === kid);
-    return { ok: pinned && Boolean(k && k.public_key === rec.public_key && k.role === "attestation"), kid, servedBy: "well-known" };
+    const mine = pinned && k?.public_key === rec.public_key && k.role === "attestation";
+    if (mine && (k.status === "revoked" || k.revoked_at)) return { ok: false, kid, servedBy: "well-known", revokedAt: k.revoked_at ?? "" };
+    return { ok: Boolean(mine && (k.active === true || k.status === "retired")), kid, servedBy: "well-known" };
   } catch {
     return { ok: pinned, kid, servedBy: "pinned" };
   }

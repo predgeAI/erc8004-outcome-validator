@@ -3,9 +3,15 @@ import type { Address } from "viem";
 export const PREDGE_API = "https://api.predge.io";
 export const KEYS_URL = `${PREDGE_API}/.well-known/predge-keys.json`;
 
-/** Pinned ed25519 attestation key (kid = first 16 hex chars of the raw key). */
-export const PINNED_KID = "13fa3d18a369e6c7";
-export const PINNED_KEY = "13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9";
+/** Pinned ed25519 attestation keys: the current one, then the one retired on 26 Nov 2026, whose records stay valid. */
+export const PINNED_KEYS: readonly string[] = [
+  "998912866a4361a5da16d95853d406c7b78b3887d45ff49c369db927c643aeed",
+  "3b6551a6439b9bda0de7e3b8dc89f276b2141fdfde310f762e663ab4ba2e9d1b",
+];
+/** Revoked keys, as listed in predge-keys.json. A record under one is shown as history, never as verified. */
+export const REVOKED_KEYS: Readonly<Record<string, string>> = {
+  "13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9": "2026-10-21T00:00:00.000Z",
+};
 
 export const MONAD = {
   chainId: 10143,
