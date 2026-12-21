@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { fromBundle, lookupMarket, LookupError, parseMarketInput, type Lookup } from "./lib/api";
+import { fromBundle, isHistorical, lookupMarket, LookupError, parseMarketInput, type Lookup } from "./lib/api";
 import { readCounts } from "./lib/chain";
 import { addr, EXAMPLES, maddr, MONAD, MONAD_MAIN, REPO } from "./lib/constants";
 import { BATCH } from "./lib/batch";
@@ -16,11 +16,12 @@ import { MERA_ONLY } from "./wallet/config";
 
 const initialMarket = () => { try { return new URLSearchParams(location.search).get("m") || DEFAULT_MARKET; } catch { return DEFAULT_MARKET; } };
 type View = { kind: "idle" } | { kind: "loading"; id: string } | { kind: "error"; msg: string } | { kind: "ok"; lookup: Lookup };
-/** Famous disputes and the bundled batch show at once from the copy shipped with the page. */
+/** A bundled copy shows at once only if its key is still good. A historical one waits for the live record and is a labelled fallback. */
+const instantCopy = (id: string) => { const b = famousById.has(id) ? fromBundle(id) : null; return b && !isHistorical(b.record) ? b : null; };
 const firstView = (): View => {
   const raw = initialMarket();
   const id = parseMarketInput(raw) ?? DEFAULT_MARKET;
-  const b = famousById.has(id) ? fromBundle(id) : null;
+  const b = instantCopy(id);
   return b ? { kind: "ok", lookup: { ...b, instant: true } } : { kind: "loading", id };
 };
 const sameFacts = (a: Lookup, b: Lookup) => {
@@ -44,7 +45,7 @@ export default function App() {
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
-    const instant = famousById.has(id) ? fromBundle(id) : null;
+    const instant = instantCopy(id);
     setState(instant ? { kind: "ok", lookup: { ...instant, instant: true } } : { kind: "loading", id });
     try { history.replaceState(null, "", `?m=${encodeURIComponent(id)}`); } catch { /* sandboxed */ }
     if (scroll) setTimeout(() => { const r = resultRef.current?.getBoundingClientRect(); if (r && (r.top > window.innerHeight * 0.7 || r.top < 0)) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 50);

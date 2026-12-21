@@ -28,6 +28,7 @@ export function Explore({ onOpen }: { onOpen: (id: string) => void }) {
           </button>
         ))}
       </div>
+      {tab !== "agents" && <OldKeyNote />}
       <div className="tab-panel" key={tab}>
         {tab === "mainnet" && <Mainnet onOpen={onOpen} />}
         {tab === "verdicts" && <Verdicts onOpen={onOpen} />}
@@ -36,6 +37,13 @@ export function Explore({ onOpen }: { onOpen: (id: string) => void }) {
         {tab === "agents" && <Agents />}
       </div>
     </section>
+  );
+}
+
+/** Every record bundled with the page predates the revocation of its key. */
+function OldKeyNote() {
+  return (
+    <p className="fallback-note" data-testid="old-key-note">Historical data. The records behind these entries were signed in October 2026 by Predge key <span className="mono">13fa3d18a369e6c7</span>, which was revoked on 21 October 2026 (<Ext href="https://api.predge.io/.well-known/predge-keys.json">key registry</Ext>). They are kept as history. The verdict hashes were stored on Monad before that date. Click a market to check its live record, signed by the current key.</p>
   );
 }
 
@@ -176,7 +184,7 @@ function X402() {
             <div className="run-top"><span className="eyebrow">market {r.market} · {r.network}</span><span className="badge badge-ok">{r.amountUSDC} USDC</span></div>
             <div className="run-big">{(r.latencyMs / 1000).toFixed(1)} s<span> end to end</span></div>
             <ul className="run-list">
-              <li>Signature checked: {r.recordSignatureOk ? "yes" : "no"}</li>
+              <li>Signature checked at the time: {r.recordSignatureOk ? "yes" : "no"}</li>
               <li>{r.verdict ? <>On-chain verdict {r.verdict.response}, bound to the signed record</> : "Record only (before the verdict was attached)"}</li>
               <li className="mono dim">{r.decision}</li>
             </ul>

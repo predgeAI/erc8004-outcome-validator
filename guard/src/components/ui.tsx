@@ -54,6 +54,11 @@ export function Shield({ size = 22 }: { size?: number }) {
   );
 }
 
+export const fmtDay = (iso: string) => {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "an unknown date" : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+};
+
 export const fmtDate = (iso: string | undefined | null) => {
   if (!iso) return "";
   const d = new Date(iso);

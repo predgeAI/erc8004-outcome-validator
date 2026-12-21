@@ -2,6 +2,8 @@ import { keccak256, toBytes } from "viem";
 import * as noble from "@noble/ed25519";
 
 export interface SignedRecord {
+  /** signature version: predge-attest-v1 (also when absent) or predge-attest-v2 */
+  version?: string;
   public_key: string;
   signature: string;
   canonical: string;
@@ -27,9 +29,21 @@ const toHex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toStrin
 
 export type Engine = "WebCrypto" | "noble-ed25519";
 
-/** ed25519 over the UTF-8 bytes of `canonical`. WebCrypto first, @noble/ed25519 where the browser lacks it. */
+/**
+ * What the signature covers (https://data.predge.io/canonicalization.md, 4a): v1 signs `canonical` itself, v2 signs
+ * "predge-attest-v2\n" + its sha256 in hex. The version is read, never guessed; null for an unknown one.
+ */
+export async function signedMessage(version: string | undefined, canonical: string): Promise<string | null> {
+  if (version === undefined || version === "predge-attest-v1") return canonical;
+  if (version === "predge-attest-v2") return `predge-attest-v2\n${await sha256Hex(canonical)}`;
+  return null;
+}
+
+/** ed25519 over the message the record's version defines. WebCrypto first, @noble/ed25519 where the browser lacks it. */
 export async function verifyEd25519(rec: SignedRecord): Promise<{ ok: boolean; engine: Engine }> {
-  const msg = new TextEncoder().encode(rec.canonical);
+  const text = await signedMessage(rec.version, rec.canonical);
+  if (text === null) return { ok: false, engine: "WebCrypto" };
+  const msg = new TextEncoder().encode(text);
   const pub = hexToBytes(rec.public_key);
   const sig = hexToBytes(rec.signature);
   try {

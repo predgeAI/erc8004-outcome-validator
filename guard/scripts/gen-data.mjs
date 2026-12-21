@@ -19,7 +19,7 @@ const verdicts = results.verdicts.filter((v) => v.responseStatus === 1).map((v) 
   return {
     market_id: v.market_id, title: markets[v.market_id]?.title || "", proposal: v.proposal, outcome: v.outcome, score: v.score,
     requestHash: v.requestHash, responseHash: v.responseHash, requestTx: v.requestTx, responseTx: v.responseTx, responseBlock: v.responseBlock,
-    record: { public_key: a.public_key, signature: a.signature, canonical: a.canonical },
+    record: { version: a.version, public_key: a.public_key, signature: a.signature, canonical: a.canonical },
   };
 });
 
@@ -46,7 +46,7 @@ for (const f of readdirSync(path.join(MAIN, "runs")).filter((f) => f.endsWith(".
     if (v.request?.status === 1) m.requestTx = v.request.tx;
     if (v.response?.status === 1 && v.responseURI) {
       const a = json(path.join(MAIN, "records", path.basename(v.responseURI))).attestation;
-      Object.assign(m, { outcome: v.outcome ?? null, responseTx: v.response.tx, responseHash: v.responseHash, score: v.score, record: { public_key: a.public_key, signature: a.signature, canonical: a.canonical } });
+      Object.assign(m, { outcome: v.outcome ?? null, responseTx: v.response.tx, responseHash: v.responseHash, score: v.score, record: { version: a.version, public_key: a.public_key, signature: a.signature, canonical: a.canonical } });
     }
     if (m.requestTx || m.responseTx) mainnet.set(v.market_id, m);
   }

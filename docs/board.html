@@ -58,12 +58,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 <main>
   <h1>Predge Verdict Board</h1>
   <p class="sub">Settlement risk for agents that act on prediction-market outcomes. Each row is a real disputed Polymarket market. An agent claimed the first disputed proposal would be the final outcome; Predge answered on Monad testnet with 100 (it was) or 0 (the market settled differently), bound to a signed evidence record. This page reads every verdict straight from Monad testnet and checks every signature in your browser. No backend.</p>
+  <div class="warnbox" style="display:block" id="oldkey">Historical board. All records here were signed in October 2026 by Predge key <span class="mono">13fa3d18a369e6c7</span>, which was revoked on 21 October 2026 (<a href="https://api.predge.io/.well-known/predge-keys.json">key registry</a>). They are kept as history and are not valid checks today. The verdict hashes were stored on Monad before that date. For a current record, use <a href="./">Predge Guard</a>.</div>
   <div class="stats" id="stats"></div>
 
   <section class="panel">
     <div class="row">
       <h2 style="margin:0">Verdicts</h2>
-      <button class="primary" id="verifyAll">Verify all on Monad</button>
+      <button class="primary" id="verifyAll">Re-read all from Monad</button>
       <select id="filter" aria-label="Filter verdicts">
         <option value="all">All markets</option>
         <option value="0">Settled differently from the disputed proposal (0)</option>
@@ -72,7 +73,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
       <span class="note" id="progress"></span>
     </div>
     <div class="warnbox" id="warn"></div>
-    <p class="note" style="margin-top:8px">Checks per row: <b>sig</b> = ed25519 signature of the record by Predge's key; <b>hash</b> = keccak256(signed bytes) equals the on-chain <span class="mono">responseHash</span>; <b>score</b> = on-chain response equals what the signed record implies.</p>
+    <p class="note" style="margin-top:8px">Checks per row: <b>sig</b> = the bytes match the October signature, whose key was revoked on 21 October 2026, so this is history and not a valid check today; <b>hash</b> = keccak256(signed bytes) equals the on-chain <span class="mono">responseHash</span>; <b>score</b> = on-chain response equals what the signed record implies.</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Market</th><th>Disputed proposal / on-chain outcome</th><th>Verdict</th><th>On chain</th><th>Checks</th><th>Tx</th></tr></thead>
       <tbody id="rows"></tbody>
@@ -144,14 +145,14 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
     const hash = ethers.keccak256(ethers.toUtf8Bytes(v.record.canonical)) === s.responseHash;
     const implied = rec.onchain_resolution.outcome === rec.disputes[0].disputed_proposal ? 100 : 0;
     const score = Number(s.response) === implied && s.validatorAddress === data.validator;
-    $("ck" + i).innerHTML = `sig ${mark(sig)} · hash ${mark(hash)} · score ${mark(score)}`;
+    $("ck" + i).innerHTML = `sig ${sig ? '<span class="wait">historical</span>' : mark(sig)} · hash ${mark(hash)} · score ${mark(score)}`;
     return sig !== false && hash && score;
   }
   async function verifyAll() {
     $("verifyAll").disabled = true;
     let done = 0, ok = 0, next = 0;
     const n = data.verdicts.length;
-    const worker = async () => { while (next < n) { const i = next++; try { if (await check(i)) ok++; } catch (e) { $("ck" + i).innerHTML = '<span class="no">read failed</span>'; } done++; $("progress").textContent = `${done}/${n} read from Monad, ${ok} verified`; } };
+    const worker = async () => { while (next < n) { const i = next++; try { if (await check(i)) ok++; } catch (e) { $("ck" + i).innerHTML = '<span class="no">read failed</span>'; } done++; $("progress").textContent = `${done}/${n} read from Monad, ${ok} match their October records`; } };
     await Promise.all(Array.from({ length: 6 }, worker));
     if (!ed25519) { $("warn").style.display = "block"; $("warn").textContent = "This browser has no Ed25519 in WebCrypto, so signatures were not checked here (hash and score were). Recent Chrome, Safari and Firefox support it."; }
     $("verifyAll").disabled = false;
