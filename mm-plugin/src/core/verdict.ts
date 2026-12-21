@@ -6,10 +6,10 @@
 import { createPublicClient, http, keccak256, toBytes, type Hex } from "viem";
 import {
   BOARD_DATA_URL,
+  boundRecordKeys,
   claimFromPayload,
   loadBoundEntries,
   MONAD_TESTNET,
-  PINNED_KEYS,
   requestHashOf,
   type SignedRecord,
   verifyRecord,
@@ -119,7 +119,7 @@ function bind(out: ChainVerdict, s: readonly [Hex, bigint, number, Hex, string, 
   if (!out.validatorMatches) out.problems.push(`verdict written by ${validator}, expected Predge validator ${MONAD_TESTNET.validator}`);
   for (const rec of records) {
     if (keccak256(toBytes(rec.canonical)).toLowerCase() !== out.responseHash) continue;
-    const v = verifyRecord(rec, PINNED_KEYS);
+    const v = verifyRecord(rec, boundRecordKeys(Number(lastUpdate)));
     if (!v.ok) { out.problems.push(`bound record does not verify: ${JSON.stringify(v.checks)}`); continue; }
     out.bound = true;
     const outcome = (v.payload as any)?.onchain_resolution?.outcome;

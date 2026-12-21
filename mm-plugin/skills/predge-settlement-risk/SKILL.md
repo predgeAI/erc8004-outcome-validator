@@ -8,7 +8,7 @@ description: Before any Polymarket order through the MetaMask Agent Wallet (mm p
 Polymarket markets settle through UMA's optimistic oracle. A proposed outcome can be disputed, reset,
 or sent to a UMA token-holder vote, and about a third of disputed markets in 2026 settled differently
 from the disputed proposal. `mm predict` does not check this. The `mm predge` commands do, from a
-Predge record signed with ed25519 (pinned key `13fa3d18a369e6c7`) and, for disputed markets, Predge's
+Predge record signed with ed25519 (pinned key `998912866a4361a5`) and, for disputed markets, Predge's
 verdict on Monad. All three commands are read-only: they never sign, send, or pay.
 
 ## Rules

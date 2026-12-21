@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ethers } from "ethers";
 import {
-  PINNED_KEYS, MONAD_TESTNET, verifyRecord, canonicalJson, sha256Hex, parseSettlementRisk, getSettlementRisk,
+  PINNED_KEYS, REVOKED_KEYS, MONAD_TESTNET, verifyRecord, canonicalJson, sha256Hex, parseSettlementRisk, getSettlementRisk,
   claimFromPayload, requestHashOf, responseHashOf, getOnchainVerdict, isSafeToAct, PredgeVerificationError,
 } from "../dist/index.js";
 import { quoteSettlementRisk } from "../dist/x402.js";
@@ -17,6 +17,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const BATCH = path.join(ROOT, "monad/batch");
 const results = JSON.parse(readFileSync(path.join(BATCH, readFileSync(path.join(BATCH, "INDEX"), "utf8").trim().split("\n").pop()), "utf8"));
 const record = (id) => JSON.parse(readFileSync(path.join(BATCH, "records", `${id}.json`), "utf8")).attestation;
+// The batch records were signed on 7 Oct 2026 by the key revoked on 21 Oct 2026. Tests that use them as API
+// answers name that key explicitly; the default keys must refuse them.
+const OCT = { "13fa3d18a369e6c7": REVOKED_KEYS["13fa3d18a369e6c7"].publicKey };
+const fixture = (f) => JSON.parse(readFileSync(path.join(ROOT, "sdk/test/fixtures", f), "utf8"));
 const verdictOf = (id) => results.verdicts.find((v) => v.market_id === id);
 const entries = results.verdicts.map((v) => ({ market_id: v.market_id, requestHash: v.requestHash, responseHash: v.responseHash, responseTx: v.responseTx, record: record(v.market_id) }));
 
@@ -54,31 +58,63 @@ test("constants match monad/deployment.json and the key in the signed records", 
   assert.equal(MONAD_TESTNET.validator, dep.validator);
   assert.equal(MONAD_TESTNET.chainId, dep.chainId);
   assert.equal(MONAD_TESTNET.contracts.PredgeAgentValidator, results.contract);
-  assert.equal(PINNED_KEYS["13fa3d18a369e6c7"], record("1137824").public_key);
+  assert.equal(REVOKED_KEYS["13fa3d18a369e6c7"].publicKey, record("1137824").public_key);
+  const keys = fixture("predge-keys.json").keys.filter((k) => k.role === "attestation");
+  const by = (st) => Object.fromEntries(keys.filter((k) => st.includes(k.status)).map((k) => [k.kid, k.public_key]));
+  assert.deepEqual({ ...PINNED_KEYS }, by(["active", "retired"]));
+  assert.deepEqual(Object.keys(REVOKED_KEYS), Object.keys(by(["revoked"])));
+  for (const [kid, k] of Object.entries(REVOKED_KEYS)) assert.equal(Date.parse(k.revokedAt), Date.parse(keys.find((x) => x.kid === kid).revoked_at));
 });
 
-test("every batch record verifies against the pinned key", () => {
+test("live records: v2 under the current key, v1 under the retired key", () => {
+  const v2 = fixture("settlement-risk-v2.json").attestation, v1 = fixture("settlement-risk-v1-retired-key.json").attestation;
+  assert.equal(v2.version, "predge-attest-v2");
+  for (const r of [v2, v1]) {
+    const v = verifyRecord(r);
+    assert.equal(v.ok, true, JSON.stringify(v.checks));
+    assert.deepEqual(v.checks, { signature: true, pinnedKey: true, contentHash: true, payloadMatchesCanonical: true });
+  }
+  assert.equal(parseSettlementRisk(v2).marketId, "2169995");
+  // the version is enforced: neither scheme passes as the other, unknown versions fail
+  for (const version of ["predge-attest-v1", undefined, "predge-attest-v3", "", null]) assert.equal(verifyRecord({ ...v2, version }).checks.signature, false, String(version));
+  assert.equal(verifyRecord({ ...v1, version: "predge-attest-v2" }).checks.signature, false);
+  const payload = { ...v2.payload, dispute_count: "0" };
+  assert.equal(verifyRecord({ ...v2, payload }).ok, false);
+  assert.equal(verifyRecord({ ...v2, payload, canonical: canonicalJson(payload), content_hash: sha256Hex(canonicalJson(payload)) }).checks.signature, false);
+});
+
+test("a revoked key counts only for a hash the chain stored before the revocation", async () => {
+  assert.equal(verifyRecord(record("1137824")).ok, false);
+  assert.throws(() => parseSettlementRisk(record("1137824")), PredgeVerificationError);
+  const v0 = verdictOf("1137824");
+  const at = (ts) => getOnchainVerdict("1137824", { provider: stubChain({ [v0.requestHash.toLowerCase()]: [results.validator, 0, v0.score, v0.responseHash, "x", ts] }), boundSource: entries });
+  const revoked = Date.parse(REVOKED_KEYS["13fa3d18a369e6c7"].revokedAt) / 1000;
+  assert.equal((await at(revoked - 1)).bound, true);
+  assert.equal((await at(revoked)).bound, false);
+});
+
+test("every batch record verifies against the key of that time", () => {
   const ids = readdirSync(path.join(BATCH, "records")).filter((f) => /^\d+\.json$/.test(f)).map((f) => f.slice(0, -5));
   assert.equal(ids.length, 145);
-  for (const id of ids) assert.equal(verifyRecord(record(id)).ok, true, id);
+  for (const id of ids) assert.equal(verifyRecord(record(id), OCT).ok, true, id);
 });
 
 test("tampered bytes, a foreign key and a wrong content hash are rejected", () => {
   const r = record("1137824");
   const tampered = { ...r, canonical: r.canonical.replace('"outcome":"Over"', '"outcome":"Under"') };
-  assert.equal(verifyRecord(tampered).checks.signature, false);
+  assert.equal(verifyRecord(tampered, OCT).checks.signature, false);
   const foreign = signTest(JSON.parse(r.canonical));
   assert.equal(verifyRecord(foreign).checks.signature, true);
   assert.equal(verifyRecord(foreign).checks.pinnedKey, false);
   assert.equal(verifyRecord(foreign).ok, false);
-  assert.equal(verifyRecord({ ...r, content_hash: "00".repeat(32) }).ok, false);
+  assert.equal(verifyRecord({ ...r, content_hash: "00".repeat(32) }, OCT).checks.contentHash, false);
   assert.equal(verifyRecord({ ...r, content_hash: sha256Hex(r.canonical) }).checks.contentHash, true);
-  assert.equal(verifyRecord({ ...r, kid: "ffffffffffffffff" }).checks.pinnedKey, false);
-  assert.throws(() => parseSettlementRisk(tampered), PredgeVerificationError);
+  assert.equal(verifyRecord({ ...r, kid: "ffffffffffffffff" }, OCT).checks.pinnedKey, false);
+  assert.throws(() => parseSettlementRisk(tampered, "record", OCT), PredgeVerificationError);
 });
 
 test("parseSettlementRisk reads only the signed bytes", () => {
-  const s = parseSettlementRisk(record("1137824"));
+  const s = parseSettlementRisk(record("1137824"), "record", OCT);
   assert.equal(s.marketId, "1137824");
   assert.equal(s.riskLevel, "resolved");
   assert.equal(s.outcome, "Over");
@@ -95,9 +131,9 @@ test("requestHash and responseHash recompute for all 145 batch verdicts", () => 
 });
 
 test("getSettlementRisk fetches, verifies and refuses a record for another market", async () => {
-  const ok = await getSettlementRisk("1137824", { fetch: fetchServing((id) => ({ attestation: record(id) })) });
+  const ok = await getSettlementRisk("1137824", { pinnedKeys: OCT, fetch: fetchServing((id) => ({ attestation: record(id) })) });
   assert.equal(ok.outcome, "Over");
-  await assert.rejects(getSettlementRisk("1137824", { fetch: fetchServing(() => ({ attestation: record("1004831") })) }), /for market 1004831/);
+  await assert.rejects(getSettlementRisk("1137824", { pinnedKeys: OCT, fetch: fetchServing(() => ({ attestation: record("1004831") })) }), /for market 1004831/);
   await assert.rejects(getSettlementRisk("abc"), /market id/);
 });
 
@@ -135,7 +171,7 @@ test("getOnchainVerdict: a responseHash that does not match the signed bytes is 
 });
 
 test("isSafeToAct: resolved market, outcome check, bound verdict", async () => {
-  const opts = { provider: chainFromResults(), boundSource: entries, fetch: fetchServing((id) => ({ attestation: record(id) })) };
+  const opts = { pinnedKeys: OCT, provider: chainFromResults(), boundSource: entries, fetch: fetchServing((id) => ({ attestation: record(id) })) };
   const yes = await isSafeToAct("1137824", { ...opts, outcome: "Over" });
   assert.equal(yes.safe, true, yes.reason);
   assert.match(yes.reason, /final outcome Over; on-chain verdict 0/);

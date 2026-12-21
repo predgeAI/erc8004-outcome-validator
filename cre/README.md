@@ -188,7 +188,7 @@ The CLI's WASM runtime has no `URL` global, so `apiBase` is validated with a reg
 - `risk_level` and `recommendation` are Predge's reading of chain facts, not advice; the workflow
   passes `risk_level` through and does not reinterpret it.
 - Trust anchors are in config: the Predge ed25519 public key
-  (`13fa3d18…52d9`) and the validator address whose verdicts count
+  (`99891286…aeed`) and the validator address whose verdicts count
   (`0x9F0A…9Fc9`, from `monad/deployment.json`). A verdict from any other address is ignored.
 
 ## Toolchain

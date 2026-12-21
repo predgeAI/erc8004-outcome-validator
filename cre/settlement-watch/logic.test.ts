@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { canon, decide, expectedVerdict, observe, requestHashFor, verifyAttestation, type Attestation, type OnchainStatus } from './logic'
 
+// Key of the October 2026 fixtures, revoked on 21 Oct 2026. workflow.test.ts covers the current key.
 const PREDGE_KEY = '13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9'
 const VALIDATOR = '0x9F0Af03C5695b72903c03852f7Dd4Fe5A0d49Fc9'
 const here = (p: string) => path.join(import.meta.dir, p)

@@ -3,10 +3,29 @@
 
 export const PREDGE_API = "https://api.predge.io";
 
-/** Pinned ed25519 attestation keys, kid -> raw 32-byte public key (hex). kid = first 16 hex chars. */
+/**
+ * Pinned ed25519 attestation keys, kid -> raw 32-byte public key (hex). kid = first 16 hex chars.
+ * The current key, and the one retired on 26 Nov 2026, whose records stay valid.
+ */
 export const PINNED_KEYS: Readonly<Record<string, string>> = Object.freeze({
-  "13fa3d18a369e6c7": "13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9",
+  "998912866a4361a5": "998912866a4361a5da16d95853d406c7b78b3887d45ff49c369db927c643aeed",
+  "3b6551a6439b9bda": "3b6551a6439b9bda0de7e3b8dc89f276b2141fdfde310f762e663ab4ba2e9d1b",
 });
+
+/** Revoked keys. A leaked key can backdate, so a record under one is refused whatever date it carries. */
+export const REVOKED_KEYS: Readonly<Record<string, { publicKey: string; revokedAt: string }>> = Object.freeze({
+  "13fa3d18a369e6c7": { publicKey: "13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9", revokedAt: "2026-10-21T00:00:00Z" },
+});
+
+/**
+ * Keys accepted for the record an on-chain verdict is bound to. Predge's validator wrote responseHash =
+ * keccak256(record) on chain at `lastUpdate` (unix seconds), and a leaked key cannot backdate that. So a
+ * revoked key still counts here, and only here, for a hash written before the key was revoked.
+ */
+export function boundRecordKeys(lastUpdate: number): Readonly<Record<string, string>> {
+  const old = Object.entries(REVOKED_KEYS).filter(([, k]) => lastUpdate > 0 && lastUpdate * 1000 < Date.parse(k.revokedAt));
+  return { ...PINNED_KEYS, ...Object.fromEntries(old.map(([kid, k]) => [kid, k.publicKey])) };
+}
 
 export const MONAD_TESTNET = Object.freeze({
   chainId: 10143,

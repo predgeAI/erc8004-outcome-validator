@@ -3,6 +3,8 @@ import { PINNED_KEYS } from "./constants.js";
 
 /** A Predge signed record (the `attestation` object of an API response). */
 export interface SignedRecord {
+  /** signature version: `predge-attest-v1` (also when absent) or `predge-attest-v2` */
+  version?: unknown;
   public_key: string;
   signature: string;
   canonical: string;
@@ -13,7 +15,7 @@ export interface SignedRecord {
 }
 
 export interface RecordChecks {
-  /** ed25519 signature over the UTF-8 bytes of `canonical`. */
+  /** ed25519 signature over the message the record's `version` defines. */
   signature: boolean;
   /** the signing key is one of the pinned keys (and `kid`, if present, names it). */
   pinnedKey: boolean;
@@ -46,6 +48,16 @@ export function sha256Hex(s: string): string {
   return crypto.createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
 }
 
+/**
+ * What the signature covers (https://data.predge.io/canonicalization.md, 4a): v1 signs `canonical` itself, v2 signs
+ * "predge-attest-v2\n" + its sha256 in hex. The version is read, never guessed; null for an unknown one.
+ */
+export function signedMessage(version: unknown, canonical: string): string | null {
+  if (version === undefined || version === "predge-attest-v1") return canonical;
+  if (version === "predge-attest-v2") return `predge-attest-v2\n${sha256Hex(canonical)}`;
+  return null;
+}
+
 function ed25519Verify(publicKeyHex: string, message: string, signatureHex: string): boolean {
   try {
     const key = crypto.createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, Buffer.from(publicKeyHex, "hex")]), format: "der", type: "spki" });
@@ -60,8 +72,9 @@ export function verifyRecord(rec: SignedRecord, pinnedKeys: Readonly<Record<stri
   const pk = String(rec?.public_key ?? "").toLowerCase();
   const pinned = Object.entries(pinnedKeys).some(([kid, key]) => key.toLowerCase() === pk && (rec.kid === undefined || rec.kid === kid));
   const canonical = typeof rec?.canonical === "string" ? rec.canonical : "";
+  const message = signedMessage(rec?.version, canonical);
   const checks: RecordChecks = {
-    signature: canonical !== "" && ed25519Verify(pk, canonical, String(rec?.signature ?? "")),
+    signature: canonical !== "" && message !== null && ed25519Verify(pk, message, String(rec?.signature ?? "")),
     pinnedKey: pinned,
     contentHash: rec?.content_hash === undefined ? null : sha256Hex(canonical) === String(rec.content_hash).toLowerCase(),
     payloadMatchesCanonical: rec?.payload === undefined ? null : canonicalJson(rec.payload) === canonical,

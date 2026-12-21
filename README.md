@@ -97,7 +97,7 @@ console.log(d.reason, d.verdict?.bound); // the signed record verified; the Mona
 ```
 
 `isSafeToAct` combines `getSettlementRisk(marketId)` (fetches the signed record, checks ed25519
-against the pinned key `13fa3d18a369e6c7` and the sha256 content hash) and
+against the pinned key `998912866a4361a5` and the sha256 content hash) and
 `getOnchainVerdict(marketId | requestHash)` (reads `PredgeAgentValidator` on Monad testnet and
 checks `responseHash == keccak256(signed bytes)`). `@predge/settlement-risk/x402` pays per call in
 USDC on Monad through Monad's x402 facilitator with an account your code already holds; it never
@@ -212,6 +212,8 @@ it did, 0 if the market settled differently. 290 transactions, 0 failed, 145 of 
 `responseHash == keccak256(signed record)`. Requests from 6 agent keys landed in 11 blocks (3 s);
 the whole run took 83 blocks and 25 s of chain time, and cost 3.69 MON (0.0255 MON per verdict).
 Details, per-market tx hashes and the reproduction script: [`monad/batch/`](monad/batch/README.md).
+
+**Old signing key.** The records in `monad/batch/records/`, `monad/mainnet/`, `monad/slash/`, `nansen/cache/`, `docs/board-data.json`, `guard/src/lib/famous.json` and the October fixtures in `cre/settlement-watch/fixtures/` were signed by Predge key `13fa3d18a369e6c7`. That key was revoked on 21 October 2026 (reason in the [key registry](https://api.predge.io/.well-known/predge-keys.json): Railway environment variable breach). The records are kept unchanged as history. A current verifier rejects them, so do not rely on their signatures. The SDK still accepts one as the evidence behind an on-chain verdict when the chain stored its hash before the revocation.
 
 ### x402 on Monad
 

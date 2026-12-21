@@ -9,7 +9,8 @@ import { type Config, initWorkflow, onHttp, REPORT_PARAMS, watchMarket } from '.
 const here = (p: string) => path.join(import.meta.dir, p)
 const staging = JSON.parse(readFileSync(here('config.staging.json'), 'utf8')) as Config
 // tests start with no receiver; the write path sets one explicitly
-const config = { ...staging, write: { ...staging.write, receiverAddress: '0x0000000000000000000000000000000000000000' } } as Config
+// and use the October 2026 fixtures, signed by the key of that time (revoked on 21 Oct 2026)
+const config = { ...staging, predgePublicKey: '13fa3d18a369e6c71bf941563ba47822b30182273d5106a0e8fb61c5016352d9', write: { ...staging.write, receiverAddress: '0x0000000000000000000000000000000000000000' } } as Config
 const fixture = (m: string) => readFileSync(here(`fixtures/settlement-risk-${m}.json`))
 const results = JSON.parse(readFileSync(here('../../monad/batch/results-2026-10-07T11-39-11-867Z.json'), 'utf8'))
 const row = (m: string) => results.verdicts.find((v: { market_id: string }) => v.market_id === m)
@@ -107,6 +108,31 @@ describe('watchMarket', () => {
 		}
 		expect(() => watchMarket(runtimeWith(config), '1004831')).toThrow()
 		expect(writes).toHaveLength(0)
+	})
+})
+
+describe('a live predge-attest-v2 record (2169995, 21 Dec 2026)', () => {
+	const serve = (version?: string) => {
+		mockChainAndApi({ onchain: 'none' })
+		HttpActionsMock.testInstance().sendRequest = () => {
+			const body = JSON.parse(readFileSync(here('fixtures/settlement-risk-v2-2169995.json'), 'utf8'))
+			if (version) body.attestation.version = version
+			return { statusCode: 200, body: Buffer.from(JSON.stringify(body)), headers: {} }
+		}
+	}
+	test('verifies against the key in config.staging.json', () => {
+		serve()
+		expect(watchMarket(runtimeWith(staging), '2169995')).toMatchObject({ market_id: '2169995', risk_level: 'resolved', status: 'no-onchain-verdict' })
+	})
+	test('relabelled as v1, or an unknown version, stops the run', () => {
+		for (const v of ['predge-attest-v1', 'predge-attest-v3']) {
+			serve(v)
+			expect(() => watchMarket(runtimeWith(staging), '2169995')).toThrow()
+		}
+	})
+	test('a record under the revoked key is refused by the pinned key', () => {
+		mockChainAndApi()
+		expect(() => watchMarket(runtimeWith(staging), '1004831')).toThrow('pinned')
 	})
 })
 

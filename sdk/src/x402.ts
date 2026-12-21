@@ -2,7 +2,7 @@
 // the same client setup as monad/x402/agent.mjs. This module never reads or stores keys: the caller
 // passes a viem account (or any x402 EVM signer) it already manages.
 import { ethers } from "ethers";
-import { MONAD_TESTNET } from "./constants.js";
+import { boundRecordKeys, MONAD_TESTNET } from "./constants.js";
 import { responseHashOf } from "./onchain.js";
 import { extractRecord, parseSettlementRisk, checkMarketId, type SettlementRisk } from "./risk.js";
 import { verifyRecord, type SignedRecord } from "./verify.js";
@@ -57,7 +57,7 @@ export async function getSettlementRiskPaid(marketId: string | number, opts: { p
     const c = new ethers.Contract(MONAD_TESTNET.contracts.PredgeAgentValidator, ["function getValidationStatus(bytes32) view returns (address,uint256,uint8,bytes32,string,uint256)"], provider);
     const s = await c.getValidationStatus(v.requestHash);
     const rec = v.boundRecord as SignedRecord;
-    const bound = verifyRecord(rec, opts.pinnedKeys).ok && responseHashOf(rec).toLowerCase() === String(s[3]).toLowerCase();
+    const bound = verifyRecord(rec, opts.pinnedKeys ?? boundRecordKeys(Number(s[5]))).ok && responseHashOf(rec).toLowerCase() === String(s[3]).toLowerCase();
     onchainVerdict = { response: Number(s[2]), responseHash: String(s[3]), responseTx: v.responseTx, bound };
   }
   return { risk, settlement, onchainVerdict };
