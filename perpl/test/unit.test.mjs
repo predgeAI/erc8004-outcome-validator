@@ -145,12 +145,12 @@ test("payout is released only on a resolved signed record", async () => {
 });
 
 test("Predge status verifies a real signed record (fixture, no network)", async () => {
-  const body = JSON.parse(readFileSync(new URL("../../monad/batch/records/2007078.json", import.meta.url)));
+  const body = JSON.parse(readFileSync(new URL("../../sdk/test/fixtures/settlement-risk-v2.json", import.meta.url)));
   const fetchStub = async () => ({ ok: true, json: async () => body });
-  const s = await predgeStatus("2007078", { fetch: fetchStub });
+  const s = await predgeStatus("2169995", { fetch: fetchStub });
   assert.equal(s.signed, true); assert.equal(s.outcome, "No"); assert.equal(s.disputeCount, 2);
   const tampered = structuredClone(body); tampered.attestation.canonical = tampered.attestation.canonical.replace('"No"}', '"Yes"}');
-  await assert.rejects(predgeStatus("2007078", { fetch: async () => ({ ok: true, json: async () => tampered }) }));
+  await assert.rejects(predgeStatus("2169995", { fetch: async () => ({ ok: true, json: async () => tampered }) }));
 });
 
 test("live executor refuses mainnet", () => {

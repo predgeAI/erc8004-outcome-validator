@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { ethers } from "ethers";
-import { BOARD_DATA_URL, MONAD_TESTNET, VALIDATION_STATUS_ABI } from "./constants.js";
+import { BOARD_DATA_URL, boundRecordKeys, MONAD_TESTNET, VALIDATION_STATUS_ABI } from "./constants.js";
 import { canonicalJson, type SignedRecord, verifyRecord } from "./verify.js";
 import { checkMarketId, getSettlementRisk, type FetchOptions } from "./risk.js";
 
@@ -132,7 +132,7 @@ export async function getOnchainVerdict(marketIdOrRequestHash: string | number, 
   // 3. binding: responseHash == keccak256(signed bytes), and those bytes verify
   for (const rec of candidates) {
     if (responseHashOf(rec).toLowerCase() !== out.responseHash) continue;
-    const v = verifyRecord(rec, opts.pinnedKeys);
+    const v = verifyRecord(rec, opts.pinnedKeys ?? boundRecordKeys(Number(s.lastUpdate)));
     if (!v.ok) { problems.push(`bound record does not verify: ${JSON.stringify(v.checks)}`); continue; }
     out.bound = true;
     out.boundRecord = rec;

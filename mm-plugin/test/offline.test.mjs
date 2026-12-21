@@ -1,10 +1,12 @@
-// Offline tests: no network. Uses the signed record committed at monad/mainnet/record-1112268.json.
+// Offline tests: no network. Uses a live signed record (predge-attest-v2, 21 Dec 2026) and the October one
+// committed at monad/mainnet/record-1112268.json, whose key was revoked on 21 Oct 2026.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as core from "../dist/core.js";
 
-const signedRecord = JSON.parse(readFileSync(new URL("../../monad/mainnet/record-1112268.json", import.meta.url), "utf8"));
+const signedRecord = JSON.parse(readFileSync(new URL("./fixtures/settlement-risk-1112268-v2.json", import.meta.url), "utf8")).attestation;
+const revokedRecord = JSON.parse(readFileSync(new URL("../../monad/mainnet/record-1112268.json", import.meta.url), "utf8"));
 const respond = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const fakeFetch = (routes) => async (url) => {
   for (const [re, body] of routes) if (re.test(String(url))) return typeof body === "function" ? body() : respond(body);
@@ -51,6 +53,13 @@ test("a tampered record is rejected", async () => {
   const bad = { ...signedRecord, canonical: signedRecord.canonical.replace('"outcome":"Under"', '"outcome":"Over"') };
   const fetch = fakeFetch([[/gamma-api.*markets\/1112268/, gamma], [/settlement-risk\/1112268/, { attestation: bad }]]);
   await assert.rejects(core.check("1112268", { fetch, skipChain: true, clients: noChain }), /verification/);
+});
+
+test("a record under the revoked key, or relabelled to another version, is rejected", async () => {
+  for (const attestation of [revokedRecord, { ...signedRecord, version: "predge-attest-v1" }, { ...signedRecord, version: "predge-attest-v3" }]) {
+    const fetch = fakeFetch([[/gamma-api.*markets\/1112268/, gamma], [/settlement-risk\/1112268/, { attestation }]]);
+    await assert.rejects(core.check("1112268", { fetch, skipChain: true, clients: noChain }), /verification/);
+  }
 });
 
 test("a record for a different condition id is not safe", async () => {
